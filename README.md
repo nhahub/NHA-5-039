@@ -113,6 +113,12 @@ flutter build apk --release
 
 The generated APK is normally written to `build/app/outputs/flutter-apk/app-release.apk`.
 
+## Project Documentation
+
+Read the full NutriMate project documentation:
+
+- [View NutriMate Project Documentation](https://drive.google.com/file/d/1XEndjQTD9SD3J288me6gbctczOAPCcXF/view?usp=sharing)
+
 ## Download APK (Android)
 
 [![Download NutriMate APK](https://img.shields.io/badge/Android-Download%20APK-3DDC84?logo=android&logoColor=white)](https://drive.google.com/uc?export=download&id=1sdhzovNaNAIJJr8nWlPy2mIRgMuFxps1)
