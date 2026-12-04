@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/dataresource/local_database_service.dart';
 import '../../data/dataresource/meal_api_services.dart';
@@ -14,6 +15,9 @@ import 'favorites_state.dart';
 import 'home_state.dart';
 
 class HomeCubit extends Cubit<HomeState> {
+  static const _motdDateKey = 'motdDate';
+  static const _motdIdKey = 'motdId';
+
   HomeCubit({
     MealApiService? apiService,
     LocalDatabaseService? databaseService,
@@ -68,6 +72,8 @@ class HomeCubit extends Cubit<HomeState> {
       final favorites = _favorites.state.meals;
       final cached = await _database.getCachedMeals();
       if (isClosed) return;
+      final todayMeal = await _savedMealOfDay();
+      if (isClosed) return;
       final connection = await _connectivity.checkConnectivity();
       if (isClosed) return;
       final online = connection.any((r) => r != ConnectivityResult.none);
@@ -77,7 +83,9 @@ class HomeCubit extends Cubit<HomeState> {
           favorites: favorites,
           isOnline: online,
           mealOfDay:
-              state.mealOfDay ?? (cached.isNotEmpty ? cached.first : null),
+              todayMeal ??
+              state.mealOfDay ??
+              (cached.isNotEmpty ? cached.first : null),
           popularMeals: state.popularMeals.isNotEmpty
               ? state.popularMeals
               : cached.take(6).toList(),
@@ -131,7 +139,9 @@ class HomeCubit extends Cubit<HomeState> {
       unawaited(categoriesFuture.then((_) {}, onError: (_) {}));
       unawaited(popularFuture.then((_) {}, onError: (_) {}));
 
-      final meal = await _mealOfTheDay();
+      final saved = await _savedMealOfDay();
+      final meal = saved ?? await _mealOfTheDay();
+      if (saved == null && meal != null) await _saveMealOfDay(meal);
       if (isClosed) return;
 
       emit(
@@ -194,17 +204,35 @@ class HomeCubit extends Cubit<HomeState> {
     }
   }
 
-  String get _todayKey {
+  String get _mealCacheKey {
     final now = DateTime.now();
     final m = now.month.toString().padLeft(2, '0');
     final d = now.day.toString().padLeft(2, '0');
     return 'mealOfDay:${now.year}-$m-$d';
   }
 
+  String _todayKey() {
+    final n = DateTime.now();
+    return '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<MealModel?> _savedMealOfDay() async {
+    final prefs = SharedPreferencesAsync();
+    if (await prefs.getString(_motdDateKey) != _todayKey()) return null;
+    final id = await prefs.getString(_motdIdKey);
+    return id == null ? null : _database.getCachedMealById(id);
+  }
+
+  Future<void> _saveMealOfDay(MealModel meal) async {
+    final prefs = SharedPreferencesAsync();
+    await prefs.setString(_motdDateKey, _todayKey());
+    await prefs.setString(_motdIdKey, meal.idMeal);
+  }
+
   /// Reuses today's cached meal, fetching one only when the cache misses.
   Future<MealModel?> _mealOfTheDay() async {
     try {
-      final raw = await _database.getCacheValue(_todayKey);
+      final raw = await _database.getCacheValue(_mealCacheKey);
       if (raw != null) {
         return MealModel.fromCacheMap(
           Map<String, dynamic>.from(jsonDecode(raw) as Map),
@@ -217,7 +245,10 @@ class HomeCubit extends Cubit<HomeState> {
     final meal = await _api.getRandomMeal();
     if (meal != null) {
       try {
-        await _database.putCacheValue(_todayKey, jsonEncode(meal.toCacheMap()));
+        await _database.putCacheValue(
+          _mealCacheKey,
+          jsonEncode(meal.toCacheMap()),
+        );
       } catch (_) {
         // The fetched meal remains usable if caching fails.
       }

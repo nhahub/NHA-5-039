@@ -11,6 +11,8 @@ import 'package:nutri_mate/data/models/nutrition_model.dart';
 import 'package:nutri_mate/data/repositories/nutrition_repository.dart';
 import 'package:nutri_mate/presentation/cubit/favorites_cubit.dart';
 import 'package:nutri_mate/presentation/cubit/home_cubit.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 class _MockApi extends Mock implements MealApiService {}
 
@@ -69,6 +71,8 @@ void main() {
   });
 
   setUp(() {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
     api = _MockApi();
     database = _MockDatabase();
     connectivity = _MockConnectivity();
@@ -118,6 +122,29 @@ void main() {
     expect(cubit.state.mealOfDay?.idMeal, '100');
     verify(() => api.getRandomMeal()).called(1);
     verify(() => database.putCacheValue(any(), any())).called(1);
+  });
+
+  test('reuses the saved meal after recreating the cubit today', () async {
+    when(() => database.getCacheValue(any())).thenAnswer((_) async => null);
+    when(
+      () => database.getCachedMealById('100'),
+    ).thenAnswer((_) async => _randomMeal);
+    when(() => api.getRandomMeal()).thenAnswer((_) async => _randomMeal);
+
+    await cubit.initialize();
+    await cubit.close();
+    cubit = HomeCubit(
+      apiService: api,
+      databaseService: database,
+      nutritionRepository: nutritionRepository,
+      connectivity: connectivity,
+      favoritesCubit: favorites,
+    );
+    await cubit.initialize();
+
+    expect(cubit.state.mealOfDay?.idMeal, '100');
+    verify(() => api.getRandomMeal()).called(1);
+    verify(() => database.getCachedMealById('100')).called(2);
   });
 
   test('keeps the same meal for the whole day (no new random meal)', () async {
